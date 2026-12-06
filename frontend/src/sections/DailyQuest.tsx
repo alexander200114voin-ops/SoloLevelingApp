@@ -14,12 +14,36 @@ import {
 import { Panel, StatBar, Tag, formatDuration, useMidnightCountdown } from '@/components/Panel';
 import { useGame } from '@/game/GameProvider';
 
+// Явные шаги для дефолтных квестов (если админ не переопределил)
 const STEP: Record<string, number> = {
   pushups: 5,
   running: 1,
   studying: 15,
   coding: 15,
 };
+
+/**
+ * Вычисляет шаг для квеста.
+ *
+ * Приоритет:
+ * 1. Явный STEP[key] (для дефолтных квестов — pushups=5, running=1, ...).
+ * 2. Формула от target (для кастомных квестов):
+ *    - target <= 10  → 1 (мелкие цели — точный ввод)
+ *    - target <= 50  → 5
+ *    - target > 50   → 10% от target (округлённо, минимум 1)
+ *
+ * Примеры:
+ * - pullups, target=10 → step=1 (10 кликов)
+ * - pullups, target=20 → step=5 (4 клика)
+ * - running, target=10 → step=1 (явный STEP, 10 кликов)
+ * - custom, target=100 → step=10 (10 кликов)
+ */
+function getStep(key: string, target: number): number {
+  if (STEP[key] !== undefined) return STEP[key];
+  if (target <= 10) return 1;
+  if (target <= 50) return 5;
+  return Math.max(1, Math.round(target * 0.1));
+}
 
 // Простая функция для подбора иконки по ключу квеста
 function TaskIcon({ name }: { name: string }) {
@@ -68,7 +92,7 @@ export function DailyQuest() {
         {/* Список динамических квестов */}
         <div className="flex flex-col gap-3">
           {state.daily.quests.map((q) => {
-            const step = STEP[q.key] ?? 5;
+            const step = getStep(q.key, q.target);
             const isOver = q.progress > q.target;
             return (
               <div

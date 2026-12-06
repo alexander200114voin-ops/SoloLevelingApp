@@ -48,14 +48,16 @@ export function StatBar({ value, max, className = '' }: { value: number; max: nu
   );
 }
 
+export type Tone = 'violet' | 'cyan' | 'fuchsia' | 'muted' | 'danger' | 'success';
+
 export function Tag({
   children,
   tone = 'violet',
 }: {
   children: React.ReactNode;
-  tone?: 'violet' | 'cyan' | 'fuchsia' | 'muted' | 'danger' | 'success';
+  tone?: Tone;
 }) {
-  const tones: Record<string, string> = {
+  const tones: Record<Tone, string> = {
     violet: 'border-violet-glow/40 bg-violet-deep/15 text-violet-neon',
     cyan: 'border-cyan-glow/40 bg-cyan-glow/10 text-cyan-glow',
     fuchsia: 'border-fuchsia-glow/40 bg-fuchsia-glow/10 text-fuchsia-glow',

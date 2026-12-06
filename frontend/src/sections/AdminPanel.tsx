@@ -57,7 +57,7 @@ export function AdminPanel() {
     loadGlobalQuests(); 
   }, []);
 
-  const handleUpdateName = async (e: React.FormEvent) => {
+    const handleUpdateName = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profileName.trim()) return;
     try {
@@ -73,11 +73,13 @@ export function AdminPanel() {
           body: isEn ? "Monarch telemetry updated successfully." : "Новое имя Охотника зафиксировано в ядре Системы.",
           tone: "success"
         });
+      } else {
+        pushToast({ title: "SYSTEM ERROR", body: "Failed to update name.", tone: "warn" });
       }
     } catch (err) { 
       pushToast({ title: "SYSTEM ERROR", body: "Failed to transmit payload", tone: "danger" });
     }
-};
+  };
 
   // Клик по кнопке карандаша — подставляем данные квеста в форму для изменения
  const startEditQuest = (q: GlobalQuest) => {
@@ -99,11 +101,18 @@ export function AdminPanel() {
     setIsAiControlled(true);
   }
 
-  const handleAddOrEditQuest = async (e: React.FormEvent) => {
+    const handleAddOrEditQuest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isEditing && !key) return;
-    if (!isEditing && !labelRu.trim()) return; // При создании ключ сгенерирует бэк, при изменении — он фиксирован
     if (!labelRu.trim() || !labelEn.trim()) return;
+    if (!Number.isFinite(targetBase) || targetBase <= 0) {
+      pushToast({
+        title: "INVALID TARGET",
+        body: isEn ? "Base target must be a positive number." : "Базовая цель должна быть положительным числом.",
+        tone: "warn"
+      });
+      return;
+    }
     
     try {
       const res = await fetch('http://127.0.0.1:8000/api/admin/add-quest', {
@@ -135,7 +144,7 @@ export function AdminPanel() {
     }
   };
 
-  const handleDeleteQuest = async (questKey: string) => {
+    const handleDeleteQuest = async (questKey: string) => {
     if (!confirm(isEn ? `Delete ${questKey}?` : `Удалить директиву ${questKey}?`)) return;
     try {
       const res = await fetch(`http://127.0.0.1:8000/api/admin/quests/${questKey}`, { 
@@ -146,9 +155,13 @@ export function AdminPanel() {
         if (key === questKey) resetForm();
         await loadGlobalQuests();
         await syncWithServer();
+      } else {
+        // ДОБАВЛЕНО: обработка ошибки бэка (раньше молча игнорировалась)
+        pushToast({ title: "PURGE REJECTED", body: `Failed to delete ${questKey}.`, tone: "warn" });
       }
     } catch (err) { 
-      alert("Error executing purge protocol"); 
+      // ИЗМЕНЕНО: alert -> pushToast (не блокирует UI, стилизован)
+      pushToast({ title: "PURGE FAILED", body: "Error executing purge protocol.", tone: "danger" });
     }
   };
 
