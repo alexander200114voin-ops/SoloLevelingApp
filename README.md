@@ -50,19 +50,35 @@
 
 ## Архитектура
 ┌─────────────────┐ HTTP/JSON ┌──────────────────┐
+
 │ Frontend │ ◄─────────────────► │ Backend │
+
 │ React + Vite │ │ FastAPI │
+
 │ TypeScript │ │ Python 3.14 │
+
 └─────────────────┘ └────────┬─────────┘
+
+
 │
+
+
 ┌────────▼─────────┐
 │ SQLite │
+
 │ hunter.db │
+
 └──────────────────┘
+
+
 │
+
+
 ┌────────▼─────────┐
 │ Ollama │
+
 │ Qwen2.5:7B (Q4) │
+
 └──────────────────┘
 
 
@@ -81,35 +97,64 @@
 
 ## Структура проекта
 SoloLevelingApp/
+
 ├── backend/
+
 │ ├── database.py # SQLite: init, load/save, sync
+
 │ ├── hunter.db # БД (не в Git)
+
 │ ├── main.py # FastAPI-роуты
+
 │ ├── schemas.py # Pydantic-модели
+
 │ └── services.py # Бизнес-логика
+
 │
+
 ├── frontend/
+
 │ ├── src/
+
 │ │ ├── assets/img/ # Level.jpg
+
 │ │ ├── components/ # Background, Panel, SideNav, Toasts, TopBar
+
 │ │ ├── game/
+
 │ │ │ ├── engine.ts 
+
 │ │ │ ├── GameProvider.tsx
+
 │ │ │ ├── model.ts # GAME_MODEL (квесты, тени, врата)
+
 │ │ │ ├── storage.ts # (мёртвый код, можно удалить)
+
 │ │ │ └── types.ts
+
 │ │ ├── sections/ # AdminPanel, DailyQuest, Gates, HunterProfile,
+
 │ │ │ # ShadowArmy, SystemChat
+
 │ │ ├── App.tsx
+
 │ │ ├── index.css
+
 │ │ └── main.tsx
+
 │ ├── index.html
+
 │ ├── package.json
+
 │ └── vite.config.ts
+
 │
 ├── backup/ # Бэкапы БД (не в Git)
+
 ├── backup_db.sh # Скрипт бэкапа
+
 ├── .gitignore
+
 └── README.md
 
 
@@ -122,15 +167,6 @@ SoloLevelingApp/
 - **Node.js 20.19+** (или 22.12+) — требование Vite 7
 - **Ollama** — [ollama.com/download](https://ollama.com/download)
 - **Модель Qwen2.5:7B** — ~5 GB VRAM (Q4_K_M)
-
-### Бэкенд
-
-```bash
-cd backend
-
-
-
----
 
 
 ### Дополнительно
