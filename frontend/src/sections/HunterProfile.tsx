@@ -19,9 +19,9 @@ import type { StatKey } from '@/game/types';
 const STAT_ORDER: StatKey[] = ['strength', 'agility', 'intelligence', 'dexterity'];
 
 export function HunterProfile() {
-  const { state, incrementStat } = useGame();
-  const totals = totalStats(state);
-  const pl = powerLevel(state);
+  const { state, incrementStat, shadowsConfig } = useGame();
+  const totals = totalStats(state, shadowsConfig);
+  const pl = powerLevel(state, shadowsConfig);
   
   const isEn = state.language === 'en';
   

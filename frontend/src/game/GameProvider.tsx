@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { EncounterResult, GateDef, HunterState, QuestKey, StatKey } from '@/game/types';
+import type { EncounterResult, GateDef, HunterState, QuestKey, StatKey, StatBlock } from '@/game/types';
 import { freshHunter, enterGate as enterGateEngine, buyShadow as buyShadowEngine, setActiveShadow as setActiveShadowEngine } from '@/game/engine';
 
 
@@ -16,6 +16,7 @@ interface GameApi {
   state: HunterState;
   ready: boolean;
   toasts: Toast[];
+  shadowsConfig: Record<string, Partial<StatBlock>> | null;
   dismissToast: (id: number) => void;
   pushToast: (t: Omit<Toast, 'id'>) => void;
   syncWithServer: () => Promise<void>;
@@ -41,6 +42,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
+  const [shadowsConfig, setShadowsConfig] = useState<Record<string, Partial<StatBlock>> | null>(null);
 
   // Синхронизация состояния с реляционной базой данных FastAPI
   const syncWithServer = async () => {
@@ -59,8 +61,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    syncWithServer().then(() => setReady(true));
-  }, []);
+  syncWithServer().then(() => setReady(true));
+  // ДОБАВЛЕНО: загрузка конфига теней с бэка (единый источник правды)
+  fetch(`${API_URL}/shadows/config`)
+    .then((r) => r.ok ? r.json() : null)
+    .then((data) => { if (data) setShadowsConfig(data); })
+    .catch(() => { /* fallback на GAME_MODEL.shadows */ });
+}, []);
 
   const pushToast = useCallback((t: Omit<Toast, 'id'>) => {
     const id = ++toastId.current;
@@ -78,6 +85,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     state,
     ready,
     toasts,
+    shadowsConfig,
     dismissToast,
     pushToast,
     syncWithServer,

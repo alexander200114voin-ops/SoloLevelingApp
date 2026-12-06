@@ -149,6 +149,14 @@ def deploy_shadow(request: ShadowDeployRequest):
     database.save_profile_dict(p)
     return get_hunter_full_state()
 
+@app.get("/api/shadows/config")
+def get_shadows_config():
+    """
+    Возвращает конфиг теней (SHADOW_CONFIG) — единый источник правды для бонусов.
+    Фронт читает при старте и использует для отображения. GAME_MODEL.shadows — fallback.
+    """
+    return services.SHADOW_CONFIG
+
 # ----------------------------------------------------------------
 # АДМИНКА
 # ----------------------------------------------------------------

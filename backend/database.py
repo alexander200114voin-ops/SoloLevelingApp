@@ -44,7 +44,8 @@ def init_db():
         # 3. Текущий прогресс квестов на сегодня
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS daily_progress (
-                key TEXT PRIMARY KEY, progress REAL, target REAL, completed INTEGER
+                key TEXT PRIMARY KEY, progress REAL, target REAL, completed INTEGER,
+                rewarded INTEGER DEFAULT 0
             )
         """)
         
@@ -169,25 +170,29 @@ def get_daily_progress_list() -> list:
 def sync_daily_progress(level: int):
     """
     Гарантирует, что daily_progress содержит ровно те ключи, что в global_registry.
-    - Удаляет осиротевшие ключи (квесты, удалённые из global_registry).
-    - Добавляет недостающие (новые квесты, пустая таблица после сброса).
-    - Существующие квесты не трогает (прогресс сохраняется).
+    
+    Что делает:
+    - Удаляет осиротевшие ключи.
+    - Добавляет недостающие (rewarded = 0 — награда ещё не выдана).
+    - Существующие квесты не трогает (прогресс и rewarded сохраняются).
+    
+    Когда вызывается:
+    - check_daily_rollover (первый вход, день тот же, новый день без штрафа).
+    - lift_penalty (после снятия штрафа).
     """
     global_templates = get_all_global_quests()
     with get_db_connection() as conn:
         existing = {r["key"] for r in conn.execute("SELECT key FROM daily_progress").fetchall()}
         valid = {g["key"] for g in global_templates}
 
-        # Удаляем осиротевшие
         for orphan in existing - valid:
             conn.execute("DELETE FROM daily_progress WHERE key = ?", (orphan,))
 
-        # Добавляем недостающие
         for g in global_templates:
             if g["key"] not in existing:
                 scaled_target = math.floor(g["target_base"] * (1 + (level - 1) * 0.08))
                 conn.execute(
-                    "INSERT INTO daily_progress (key, progress, target, completed) VALUES (?, 0.0, ?, 0)",
+                    "INSERT INTO daily_progress (key, progress, target, completed, rewarded) VALUES (?, 0.0, ?, 0, 0)",
                     (g["key"], scaled_target)
                 )
         conn.commit()

@@ -25,11 +25,25 @@ def slugify_ru(text: str) -> str:
     return slug if slug else f"quest_{int(datetime.datetime.now().timestamp())}"
 
 def check_daily_rollover(p: dict):
-    """Идеальная синхронизация дат: защищено от ложных штрафов при первом входе"""
+    """
+    Идеальная синхронизация дат: защищено от ложных штрафов при первом входе.
+    
+    Что делает:
+    - Первый вход (нет last_rollover_date или пустой daily_progress):
+      ставит last_rollover_date = today, penalty = 0, sync_daily_progress (rewarded = 0).
+    - День тот же (last_rollover_date == today): sync_daily_progress (не трогает rewarded).
+    - Смена дня:
+      - Если вчера не всё выполнено → penalty = 1, penalty-поля, sync_daily_progress (rewarded = 0).
+      - Если всё выполнено → penalty = 0, запись в daily_history, sync_daily_progress (rewarded = 0).
+    
+    ВАЖНО: sync_daily_progress НЕ удаляет существующие квесты (только осиротевшие).
+    rewarded сбрасывается в 0 ТОЛЬКО при смене дня (явный UPDATE перед sync).
+    """
     today_str = datetime.date.today().isoformat()
 
     current_quests = database.get_daily_progress_list()
 
+    # ВЕТКА 1: первый вход (нет даты rollover или пустой daily_progress)
     if not current_quests or not p.get("last_rollover_date"):
         p["last_rollover_date"] = today_str
         p["penalty"] = 0
@@ -37,31 +51,37 @@ def check_daily_rollover(p: dict):
         p["penalty_progress"] = 0.0
         p["penalty_target"] = 0.0
         p["system_message"] = "System core stabilized. Daily directives generated."
+        # Сброс rewarded для всех (новый день / первый вход)
+        with database.get_db_connection() as conn:
+            conn.execute("UPDATE daily_progress SET rewarded = 0")
+            conn.commit()
         database.sync_daily_progress(p["level"])
         return p
 
+    # ВЕТКА 2: день тот же (не трогаем rewarded — награда за сегодня уже могла быть выдана)
     if p["last_rollover_date"] == today_str:
         database.sync_daily_progress(p["level"])
         return p
 
+    # ВЕТКА 3: смена дня
     all_done = all(q["completed"] for q in current_quests)
 
     if not all_done:
+        # Вчера был провал → штраф
         p["penalty"] = 1
         penalty_base_quest = random.choice(current_quests)
         penalty_target = math.floor(penalty_base_quest["target"] * 1.25)
-        # ИЗМЕНЕНО: penalty-состояние — в отдельные поля
         p["penalty_quest_key"] = penalty_base_quest["key"]
         p["penalty_progress"] = 0.0
         p["penalty_target"] = float(penalty_target)
         p["system_message"] = "Penalty active. Complete the task."
     else:
+        # Вчера всё выполнено → запись в историю
         p["penalty"] = 0
         p["penalty_quest_key"] = None
         p["penalty_progress"] = 0.0
         p["penalty_target"] = 0.0
         p["system_message"] = "Daily directives cleared. System stabilizes."
-
         with database.get_db_connection() as conn:
             for q in current_quests:
                 conn.execute(
@@ -72,11 +92,15 @@ def check_daily_rollover(p: dict):
 
     p["last_rollover_date"] = today_str
 
-    if p["penalty"] == 0:
-        database.sync_daily_progress(p["level"])
+    # Сброс rewarded для всех (новый день — награда за новый день ещё не выдана)
+    with database.get_db_connection() as conn:
+        conn.execute("UPDATE daily_progress SET rewarded = 0")
+        conn.commit()
+
+    # Синхронизация (добавит недостающие, удалит осиротевшие)
+    database.sync_daily_progress(p["level"])
 
     return p
-
 
 def advance_quest_progress(p: dict, quest_key: str, amount: float) -> tuple[dict, str]:
     """Учет прогресса с поддержкой выполнения штрафного квеста"""
@@ -107,6 +131,7 @@ def advance_quest_progress(p: dict, quest_key: str, amount: float) -> tuple[dict
             return p, f"Penalty progress: {new_curr}/{p_target}"
 
     # Обычная логика: UPSERT
+        # Обычная логика: UPSERT
     with database.get_db_connection() as conn:
         row = conn.execute("SELECT * FROM daily_progress WHERE key = ?", (quest_key,)).fetchone()
 
@@ -116,14 +141,15 @@ def advance_quest_progress(p: dict, quest_key: str, amount: float) -> tuple[dict
                 return p, f"Quest '{quest_key}' not found in registry."
             scaled_target = math.floor(g["target_base"] * (1 + (p["level"] - 1) * 0.08))
             conn.execute(
-                "INSERT INTO daily_progress (key, progress, target, completed) VALUES (?, 0.0, ?, 0)",
+                "INSERT INTO daily_progress (key, progress, target, completed, rewarded) VALUES (?, 0.0, ?, 0, 0)",
                 (quest_key, scaled_target)
             )
             conn.commit()
             row = conn.execute("SELECT * FROM daily_progress WHERE key = ?", (quest_key,)).fetchone()
 
         quest = dict(row)
-        was_completed = quest["completed"] == 1
+        # ИЗМЕНЕНО: награда — только если rewarded = 0 (эксплойт с повторной наградой закрыт)
+        was_rewarded = quest.get("rewarded", 0) == 1
         new_progress = max(0.0, quest["progress"] + amount)
         new_completed = 1 if new_progress >= quest["target"] else 0
 
@@ -133,9 +159,12 @@ def advance_quest_progress(p: dict, quest_key: str, amount: float) -> tuple[dict
         )
         conn.commit()
 
-        if new_completed == 1 and not was_completed:
+        # Награда — только за ПЕРВОЕ достижение target (rewarded = 0)
+        if new_completed == 1 and not was_rewarded:
             p["gold"] += 30
             p, msg = award_xp(p, 40)
+            conn.execute("UPDATE daily_progress SET rewarded = 1 WHERE key = ?", (quest_key,))
+            conn.commit()
             return p, f"Directive cleared! +30 Gold, +40 XP. {msg}"
     return p, "Progress updated."
 
@@ -154,7 +183,11 @@ def award_xp(p: dict, amount: int) -> tuple[dict, str]:
     return p, ("Level Up!" if leveled_up else "")
 
 
-# КОНФИГУРАЦИЯ БОНУСОВ ТЕНЕВОЙ АРМИИ (Взято из ShadowArmy.tsx)
+# КОНФИГУРАЦИЯ БОНУСОВ ТЕНЕВОЙ АРМИИ
+# ВАЖНО: это ЕДИНСТВЕННЫЙ источник правды для бонусов теней.
+# Фронт (GAME_MODEL.shadows) — fallback на случай, если GET /api/shadows/config недоступен.
+# Если меняешь бонусы — меняй ТОЛЬКО здесь (и, опционально, fallback на фронте).
+# ID должны совпадать с GAME_MODEL.shadows, иначе UI покажет одно, а бэк посчитает другое.
 SHADOW_CONFIG = {
     "igris": {"strength": 4, "dexterity": 2},
     "vyper": {"agility": 3, "dexterity": 1},

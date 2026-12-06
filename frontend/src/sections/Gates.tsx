@@ -23,20 +23,20 @@ const RANK_COLOR: Record<string, string> = {
 };
 
 export function Gates() {
-  const { state, enterGate } = useGame();
+  const { state, enterGate, shadowsConfig } = useGame();
   const [result, setResult] = useState<{ gate: GateDef; outcome: EncounterResult } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const chances = useMemo(() => {
     const map: Record<string, number> = {};
     for (const g of GAME_MODEL.gates) {
-      const stat = totalStatWithShadows(state, g.statUsed);
+      const stat = totalStatWithShadows(state, g.statUsed, shadowsConfig);
       const bonus = Math.min(0.25, Math.max(0, (stat - 10) * 0.015));
       const levelEdge = Math.max(0, state.level - g.minLevel) * 0.01;
       map[g.rank] = Math.min(0.97, g.successRateBase + bonus + levelEdge);
     }
     return map;
-  }, [state]);
+  }, [state, shadowsConfig]);
 
   // ИЗМЕНЕНО: handleEnter использует РЕЗУЛЬТАТ С БЭКА (как в прошлом патче).
   const handleEnter = async (gate: GateDef) => {

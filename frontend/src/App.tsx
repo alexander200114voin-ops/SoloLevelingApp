@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Background } from '@/components/Background';
 import { SideNav } from '@/components/SideNav';
 import { TopBar } from '@/components/TopBar';
 import { Toasts } from '@/components/Toasts';
 import { GameProvider, useGame } from '@/game/GameProvider';
-
 // ЖЕСТКИЙ ИМПОРТ ВСЕХ ПЯТИ РАЗДЕЛОВ ИНТЕРФЕЙСА
 import { HunterProfile } from '@/sections/HunterProfile';
 import { DailyQuest } from '@/sections/DailyQuest';
@@ -15,10 +14,20 @@ import { SystemChat } from '@/sections/SystemChat';
 import type { TabKey } from '@/game/types';
 import { AlertTriangle, Plus } from 'lucide-react';
 
+
 function Shell() {
-  const [tab, setTab] = useState<TabKey>('profile');
+  const [tab, setTab] = useState<TabKey>(() => {
+    const saved = localStorage.getItem('activeTab');
+    const validTabs: TabKey[] = ['profile', 'quests', 'gates', 'shadows', 'admin', 'system_chat'];
+    return (saved && validTabs.includes(saved as TabKey)) ? (saved as TabKey) : 'profile';
+  });
   const { state, advanceQuest } = useGame();
   const [penaltyInput, setPenaltyInput] = useState('5');
+
+  
+  useEffect(() => {
+    localStorage.setItem('activeTab', tab);
+  }, [tab]);
 
   if (!state) return null;
 

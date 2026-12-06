@@ -4,8 +4,8 @@ import { useGame } from '@/game/GameProvider';
 import { powerLevel } from '@/game/engine';
 
 export function SideNav({ active, onChange }: { active: TabKey; onChange: (t: TabKey) => void }) {
-  const { state } = useGame();
-  const pl = powerLevel(state);
+  const { state, shadowsConfig } = useGame();
+  const pl = powerLevel(state, shadowsConfig);  
   const isEn = state.language === 'en';
 
 const TABS: { key: TabKey; label: string; icon: React.ReactNode; hint: string }[] = [
