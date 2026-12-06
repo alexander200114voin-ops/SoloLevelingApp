@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { EncounterResult, GateDef, HunterState, QuestKey, StatKey, StatBlock } from '@/game/types';
-import { freshHunter, enterGate as enterGateEngine, buyShadow as buyShadowEngine, setActiveShadow as setActiveShadowEngine } from '@/game/engine';
-
+import type { HunterState, QuestKey, StatKey, StatBlock, EncounterResult, GateDef } from '@/game/types';
+import { freshHunter } from '@/game/engine';
 
 const API_URL = 'http://127.0.0.1:8000/api';
 
@@ -20,12 +19,12 @@ interface GameApi {
   dismissToast: (id: number) => void;
   pushToast: (t: Omit<Toast, 'id'>) => void;
   syncWithServer: () => Promise<void>;
-  incrementStat: (key: StatKey) => void;
-  advanceQuest: (key: QuestKey, amount: number) => void;
-  clearPenalty: () => void;
+  incrementStat: (key: StatKey) => Promise<void>;
+  advanceQuest: (key: QuestKey, amount: number) => Promise<void>;
+  clearPenalty: () => Promise<void>;
   enterGate: (gate: GateDef) => Promise<EncounterResult | null>;
-  buyShadow: (shadowId: string) => void;
-  setActiveShadow: (shadowId: string | null) => void;
+  buyShadow: (shadowId: string) => Promise<void>;
+  setActiveShadow: (shadowId: string | null) => Promise<void>;
   reset: () => void;
 }
 
@@ -41,11 +40,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<HunterState>(freshHunter);
   const [ready, setReady] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const toastId = useRef(0);
   const [shadowsConfig, setShadowsConfig] = useState<Record<string, Partial<StatBlock>> | null>(null);
+  const toastId = useRef(0);
 
-  // Синхронизация состояния с реляционной базой данных FastAPI
-  const syncWithServer = async () => {
+  /**
+   * Синхронизация состояния с бэком (GET /api/hunter).
+   * Вызывается при старте и после действий агента.
+   */
+  const syncWithServer = useCallback(async () => {
     try {
       const res = await fetch(`${API_URL}/hunter`, {
         method: 'GET',
@@ -55,20 +57,23 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         const data = await res.json();
         setState(data);
       }
-    } catch (err) { 
-      console.error("Сбой синхронизации с ядром Системы", err); 
+    } catch (err) {
+      console.error("Сбой синхронизации с ядром Системы", err);
     }
-  };
+  }, []);
 
+  // Загрузка состояния и конфига теней при старте
   useEffect(() => {
-  syncWithServer().then(() => setReady(true));
-  // ДОБАВЛЕНО: загрузка конфига теней с бэка (единый источник правды)
-  fetch(`${API_URL}/shadows/config`)
-    .then((r) => r.ok ? r.json() : null)
-    .then((data) => { if (data) setShadowsConfig(data); })
-    .catch(() => { /* fallback на GAME_MODEL.shadows */ });
-}, []);
+    syncWithServer().then(() => setReady(true));
+    fetch(`${API_URL}/shadows/config`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data) setShadowsConfig(data); })
+      .catch(() => { /* fallback на GAME_MODEL.shadows */ });
+  }, [syncWithServer]);
 
+  /**
+   * Показывает тост с авто-скрытием через 4.5 секунды.
+   */
   const pushToast = useCallback((t: Omit<Toast, 'id'>) => {
     const id = ++toastId.current;
     setToasts((prev) => [...prev, { ...t, id }]);
@@ -89,6 +94,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     dismissToast,
     pushToast,
     syncWithServer,
+
+    /** Увеличивает характеристику на 1 (POST /api/hunter/train). */
     incrementStat: async (key) => {
       try {
         const res = await fetch(`${API_URL}/hunter/train`, {
@@ -102,7 +109,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (err) { console.error(err); }
     },
-    
+
+    /** Учёт прогресса квеста (POST /api/quests/progress). */
     advanceQuest: async (key, amount) => {
       try {
         const res = await fetch(`${API_URL}/quests/progress`, {
@@ -117,7 +125,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (err) { console.error(err); }
     },
-    
+
+    /** Снимает штраф вручную (POST /api/system/clear-penalty). Админ-режим. */
     clearPenalty: async () => {
       try {
         const res = await fetch(`${API_URL}/system/clear-penalty`, { method: 'POST' });
@@ -127,7 +136,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (err) { console.error(err); }
     },
-        
+
+    /**
+     * Рейд во Врата (POST /api/gates/raid).
+     * Возвращает outcome с бэка (success, gold, xp, narrative) или null при ошибке.
+     */
     enterGate: async (gate) => {
       try {
         const res = await fetch(`${API_URL}/gates/raid`, {
@@ -144,8 +157,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           })
         });
 
-        // ИЗМЕНЕНО: возвращаем outcome с бэка (а не только setState).
-        // Это чинит «два разных результата» в Gates.tsx: фронт больше не симулирует.
         if (res.ok) {
           const data = await res.json();
           setState(data.state);
@@ -157,7 +168,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           return data.outcome;
         }
 
-        // ДОБАВЛЕНО: обработка ошибок бэка (400 — уже рейдил, недостаточный уровень и т.д.)
         let detail = 'Raid failed';
         try {
           const errData = await res.json();
@@ -172,7 +182,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       }
     },
 
-    // ИСПРАВЛЕНО: Покупка теней через FastAPI
+    /** Покупка/извлечение тени (POST /api/shadows/extract). */
     buyShadow: async (shadowId) => {
       try {
         const sDef = GAME_MODEL.shadows.find(s => s.id === shadowId);
@@ -183,7 +193,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ shadow_id: shadowId, cost: sDef.cost })
         });
-        
+
         if (res.ok) {
           setState(await res.json());
           pushToast({ title: 'ARISE', body: 'The soul has been bound to your Shadow Army.', tone: 'success' });
@@ -193,7 +203,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       } catch (err) { console.error(err); }
     },
 
-    // ИСПРАВЛЕНО: Смена активной тени через FastAPI
+    /** Смена активной тени (POST /api/shadows/deploy). */
     setActiveShadow: async (shadowId) => {
       try {
         const res = await fetch(`${API_URL}/shadows/deploy`, {
@@ -213,4 +223,3 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
   return <GameContext.Provider value={api}>{children}</GameContext.Provider>;
 }
-
